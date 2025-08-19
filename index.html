@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wordless</title>
+  <style>
+    :root{
+      --bg:#0f172a;        /* slate-900 */
+      --panel:#111827;     /* gray-900 */
+      --tile:#1f2937;      /* gray-800 */
+      --text:#e5e7eb;      /* gray-200 */
+      --muted:#9ca3af;     /* gray-400 */
+      --accent:#38bdf8;    /* sky-400 */
+      --correct:#22c55e;   /* green-500 */
+      --present:#eab308;   /* yellow-500 */
+      --absent:#374151;    /* gray-700 */
+      --danger:#ef4444;    /* red-500 */
+      --radius:14px;
+      --tile-size:58px;
+      --gap:10px;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; background:linear-gradient(180deg,var(--bg),#0b122d 60%);
+      color:var(--text); font:16px/1.4 system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Arial, "Apple Color Emoji","Segoe UI Emoji";
+      display:flex; align-items:center; justify-content:center;
+    }
+    .app{width:min(520px, 100%); padding:18px}
+    header{display:flex; align-items:center; justify-content:space-between; margin-bottom:16px}
+    h1{margin:0; font-size:22px; letter-spacing:2px; text-transform:uppercase}
+    .btn{background:var(--panel); color:var(--text); border:1px solid #1f2a44; padding:8px 12px; border-radius:12px; cursor:pointer}
+    .btn:hover{border-color:#2a3a64}
+
+    .board{
+      background:rgba(17,24,39,.6);
+      border:1px solid rgba(148,163,184,.15);
+      border-radius:var(--radius);
+      padding:16px; margin:0 auto 14px; width:min(500px,92vw);
+    }
+    .grid{
+      display:grid; grid-template-columns:repeat(5, var(--tile-size));
+      grid-template-rows:repeat(6, var(--tile-size));
+      gap:var(--gap); justify-content:center;
+    }
+    .tile{
+      width:var(--tile-size); height:var(--tile-size); border-radius:12px;
+      display:flex; align-items:center; justify-content:center;
+      font-weight:700; font-size:24px; letter-spacing:.5px;
+      text-transform:uppercase; user-select:none;
+      background:var(--tile); border:2px solid #243249; color:var(--text);
+      transform:translateZ(0);
+    }
+    .tile.filled{border-color:#3a4a69}
+    .tile.flip{animation:flip .7s ease forwards}
+    .tile.pop{animation:pop .12s ease}
+    .tile.shake{animation:shake .35s ease}
+    .tile.correct{background:var(--correct); border-color:var(--correct); color:#031e0d}
+    .tile.present{background:var(--present); border-color:var(--present); color:#1c1703}
+    .tile.absent{background:var(--absent); border-color:var(--absent); color:#cbd5e1}
+
+    @keyframes flip{0%{transform:rotateX(0)} 50%{transform:rotateX(90deg)} 100%{transform:rotateX(0)}}
+    @keyframes pop{0%{transform:scale(1)} 100%{transform:scale(1.07)}}
+    @keyframes shake{10%,90%{transform:translateX(-3px)} 20%,80%{transform:translateX(6px)} 30%,50%,70%{transform:translateX(-8px)} 40%,60%{transform:translateX(8px)}}
+
+    .keyboard{display:grid; gap:8px; justify-content:center}
+    .row{display:flex; gap:8px; justify-content:center}
+    .key{
+      background:#111827; color:var(--text); border:1px solid #1f2a44;
+      border-radius:10px; padding:12px 10px; min-width:34px; text-align:center;
+      font-weight:700; letter-spacing:.5px; cursor:pointer; user-select:none;
+    }
+    .key:active{transform:translateY(1px)}
+    .key.correct{background:var(--correct); border-color:var(--correct); color:#031e0d}
+    .key.present{background:var(--present); border-color:var(--present); color:#1c1703}
+    .key.absent{background:var(--absent); border-color:var(--absent); color:#cbd5e1}
+    .key.wide{min-width:64px}
+
+    .toast{position:fixed; top:16px; left:50%; transform:translateX(-50%);
+      background:#111827; color:var(--text); border:1px solid #1f2a44;
+      padding:10px 14px; border-radius:12px; opacity:0; pointer-events:none;
+      transition:opacity .2s ease}
+    .toast.show{opacity:1}
+
+    footer{display:flex; justify-content:center; margin-top:12px; color:var(--muted); font-size:12px}
+    a{color:var(--accent); text-decoration:none}
+    a:hover{text-decoration:underline}
+
+    @media (max-width:420px){
+      :root{ --tile-size:52px; --gap:8px; }
+      .key{padding:12px 8px}
+    }
+  </style>
+</head>
+<body>
+  <div class="app" role="application" aria-label="Wordless game">
+    <header>
+      <h1>Wordless</h1>
+      <button id="restart" class="btn" aria-label="Restart">Restart</button>
+    </header>
+
+    <section class="board">
+      <div id="grid" class="grid" aria-live="polite"></div>
+    </section>
+
+    <section class="keyboard" aria-label="On-screen keyboard">
+      <div class="row" id="row-1"></div>
+      <div class="row" id="row-2"></div>
+      <div class="row" id="row-3"></div>
+    </section>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <footer>
+      <p>Vanilla JS · 6 tries to guess a 5-letter word.</p>
+    </footer>
+  </div>
+
+  <script>
+    // --- Basic word list (solutions). You can expand this list.
+    const WORDS = [
+      'APPLE','GRAPE','MANGO','BERRY','LEMON','PEACH','OLIVE','COCOA','BREAD','CHILI',
+      'SUGAR','SPICE','HERBS','WATER','STEAM','SAUCE','PASTA','RAMEN','NOODL','SALAD',
+      'TASTE','TOAST','CIDER','HONEY','LATTE','CREAM','BACON','SALSA','ONION','GARLI'
+    ];
+
+    const KEY_ROWS = [
+      ['Q','W','E','R','T','Y','U','I','O','P'],
+      ['A','S','D','F','G','H','J','K','L'],
+      ['ENTER','Z','X','C','V','B','N','M','DEL']
+    ];
+
+    const MAX_ROWS = 6;
+    const COLS = 5;
+
+    // Choose a word at random for now
+    let solution = WORDS[Math.floor(Math.random() * WORDS.length)];
+
+    // State
+    let row = 0;      // 0..5
+    let col = 0;      // 0..4
+    const grid = Array.from({length: MAX_ROWS}, () => Array(COLS).fill(''));
+    let locked = false; // game over lock
+
+    // Build grid UI
+    const gridEl = document.getElementById('grid');
+    for (let r = 0; r < MAX_ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.id = `tile-${r}-${c}`;
+        gridEl.appendChild(tile);
+      }
+    }
+
+    // Build keyboard UI
+    const rows = [document.getElementById('row-1'), document.getElementById('row-2'), document.getElementById('row-3')];
+    KEY_ROWS.forEach((keys, i) => {
+      keys.forEach(k => {
+        const btn = document.createElement('button');
+        btn.className = 'key' + ((k==='ENTER'||k==='DEL') ? ' wide' : '');
+        btn.textContent = k;
+        btn.setAttribute('data-key', k);
+        btn.addEventListener('click', () => onKey(k));
+        rows[i].appendChild(btn);
+      });
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (locked) return;
+      const key = e.key;
+      if (/^[a-zA-Z]$/.test(key)) onKey(key.toUpperCase());
+      else if (key === 'Backspace') onKey('DEL');
+      else if (key === 'Enter') onKey('ENTER');
+    });
+
+    function onKey(key){
+      if (locked) return;
+      if (key === 'ENTER') return submit();
+      if (key === 'DEL') return del();
+      if (!/^[A-Z]$/.test(key)) return;
+      if (col < COLS){
+        grid[row][col] = key;
+        updateTile(row, col, key, true);
+        col++;
+      } else {
+        wiggleRow(row);
+      }
+    }
+
+    function del(){
+      if (col > 0){
+        col--; grid[row][col] = '';
+        updateTile(row, col, '', false);
+      }
+    }
+
+    function updateTile(r, c, letter, filled){
+      const tile = document.getElementById(`tile-${r}-${c}`);
+      tile.textContent = letter;
+      tile.classList.toggle('filled', !!filled);
+      if (filled) { tile.classList.add('pop'); setTimeout(()=>tile.classList.remove('pop'), 120); }
+      else { tile.classList.remove('pop'); }
+    }
+
+    function submit(){
+      if (col !== COLS){
+        toast('Not enough letters');
+        wiggleRow(row);
+        return;
+      }
+      const guess = grid[row].join('');
+      if (!/^[A-Z]{5}$/.test(guess)){
+        toast('Invalid guess');
+        wiggleRow(row);
+        return;
+      }
+      scoreGuess(guess);
+    }
+
+    function scoreGuess(guess){
+      const sol = solution;
+      // Frequency map for solution letters (for yellows)
+      const freq = {};
+      for (let i=0;i<COLS;i++){ const ch = sol[i]; freq[ch] = (freq[ch]||0)+1; }
+
+      const result = Array(COLS).fill('absent');
+
+      // First pass: correct positions
+      for (let i=0;i<COLS;i++){
+        if (guess[i] === sol[i]){ result[i] = 'correct'; freq[guess[i]]--; }
+      }
+      // Second pass: presents
+      for (let i=0;i<COLS;i++){
+        if (result[i] === 'correct') continue;
+        const ch = guess[i];
+        if (freq[ch] > 0){ result[i] = 'present'; freq[ch]--; }
+      }
+
+      // Animate tiles flip
+      for (let i=0;i<COLS;i++){
+        const tile = document.getElementById(`tile-${row}-${i}`);
+        setTimeout(()=>{
+          tile.classList.add('flip');
+          setTimeout(()=>{
+            tile.classList.remove('flip');
+            tile.classList.remove('filled');
+            tile.classList.add(result[i]);
+            updateKeyboard(guess[i], result[i]);
+          }, 350);
+        }, i*180);
+      }
+
+      // Check win/lose after animation window
+      setTimeout(()=>{
+        if (result.every(r => r==='correct')){
+          gameOver(true);
+        } else if (row === MAX_ROWS-1){
+          gameOver(false);
+        } else {
+          row++; col = 0;
+        }
+      }, COLS*180 + 400);
+    }
+
+    function updateKeyboard(letter, state){
+      const btn = document.querySelector(`.key[data-key="${letter}"]`);
+      if (!btn) return;
+      // Priority: correct > present > absent
+      const priority = { correct:2, present:1, absent:0 };
+      let current = 'none';
+      if (btn.classList.contains('correct')) current = 'correct';
+      else if (btn.classList.contains('present')) current = 'present';
+      else if (btn.classList.contains('absent')) current = 'absent';
+      if (priority[state] > (priority[current]||-1)){
+        btn.classList.remove('correct','present','absent');
+        btn.classList.add(state);
+      }
+    }
+
+    function gameOver(win){
+      locked = true;
+      if (win){ toast('Excellent! You solved it.'); }
+      else { toast(`The word was ${solution}.`); }
+    }
+
+    function wiggleRow(r){
+      for (let i=0;i<COLS;i++){
+        const tile = document.getElementById(`tile-${r}-${i}`);
+        tile.classList.add('shake');
+        setTimeout(()=>tile.classList.remove('shake'), 350);
+      }
+    }
+
+    const toastEl = document.getElementById('toast');
+    let toastTimer;
+    function toast(msg){
+      clearTimeout(toastTimer);
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      toastTimer = setTimeout(()=> toastEl.classList.remove('show'), 1800);
+    }
+
+    // Restart
+    document.getElementById('restart').addEventListener('click', () => {
+      solution = WORDS[Math.floor(Math.random() * WORDS.length)];
+      row = 0; col = 0; locked = false;
+      for (let r=0;r<MAX_ROWS;r++){
+        for (let c=0;c<COLS;c++){
+          const t = document.getElementById(`tile-${r}-${c}`);
+          t.textContent = '';
+          t.className = 'tile';
+          grid[r][c] = '';
+        }
+      }
+      document.querySelectorAll('.key').forEach(k=>k.classList.remove('correct','present','absent'));
+      toast('New word loaded');
+    });
+  </script>
+</body>
+</html>
